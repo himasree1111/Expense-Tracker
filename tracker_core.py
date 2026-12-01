@@ -7,21 +7,71 @@ from sklearn.tree import DecisionTreeClassifier
 
 
 DATA_FILE = "expenses.json"
+DATASET_FILE = "Personal_Finance_Dataset.csv"
 
 CATS = [
     "General",
     "Food",
+    "Food & Drink",
     "Transport",
+    "Travel",
     "Shopping",
     "Bills",
+    "Rent",
+    "Utilities",
+    "Health & Fitness",
+    "Salary",
     "Entertainment",
     "Other"
 ]
 
 
+def load_dataset_items():
+    dataset = pd.read_csv(DATASET_FILE)
+    required_columns = {
+        "Date",
+        "Transaction Description",
+        "Category",
+        "Amount",
+        "Type"
+    }
+    missing_columns = required_columns.difference(dataset.columns)
+    if missing_columns:
+        raise ValueError(
+            "Dataset is missing required columns: "
+            + ", ".join(sorted(missing_columns))
+        )
+
+    expense_rows = dataset[
+        dataset["Type"].astype("string").str.strip().str.casefold() == "expense"
+    ]
+    items = []
+
+    for row_index, row in expense_rows.iterrows():
+        date = pd.to_datetime(row["Date"], errors="coerce")
+        amount = pd.to_numeric(row["Amount"], errors="coerce")
+        description = str(row["Transaction Description"]).strip()
+        category = str(row["Category"]).strip()
+
+        if pd.isna(date) or pd.isna(amount) or not description or not category:
+            raise ValueError(
+                f"Invalid expense data on CSV row {row_index + 2}."
+            )
+
+        items.append({
+            "id": f"dataset-{row_index + 2}",
+            "date": date.strftime("%Y-%m-%d"),
+            "amount": float(amount),
+            "category": category,
+            "description": description
+        })
+
+    return items
+
+
 def load_items():
     if not os.path.exists(DATA_FILE):
-        return []
+        return load_dataset_items()
 
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as file:

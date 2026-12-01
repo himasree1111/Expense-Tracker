@@ -2,9 +2,7 @@ from datetime import datetime
 
 import plotly.express as px
 import streamlit as st
-import pandas as pd
-dataset = pd.read_csv("Personal_Finance_Dataset.csv")
-st.dataframe(dataset.head())
+
 from tracker_core import get_dataframe, get_session_items, render_sidebar
 
 

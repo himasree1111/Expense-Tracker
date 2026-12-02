@@ -15,7 +15,7 @@ st.set_page_config(
 items = get_session_items(st)
 
 st.title("💰 Smart Expense Tracker")
-st.caption("Expense management + analytics + Decision Tree category prediction")
+st.caption("Expense management + analytics + ML category prediction")
 
 st.header("📊 Dashboard")
 df = get_dataframe(items)

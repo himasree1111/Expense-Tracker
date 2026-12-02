@@ -3,7 +3,7 @@ from datetime import datetime
 
 import streamlit as st
 
-from tracker_core import CATS, get_session_items, predict_category, save_items
+from tracker_core import CATS, get_session_items, save_items, suggest_category
 
 
 st.set_page_config(page_title="Add Expense", page_icon="➕", layout="wide")
@@ -14,21 +14,27 @@ date = st.date_input("Date", datetime.today())
 amount = st.number_input("Amount", min_value=0.0, step=10.0)
 description = st.text_input("Description", placeholder="Example: Swiggy")
 
-if amount > 0:
-    predicted_category, confidence = predict_category(
-        amount,
-        date.strftime("%Y-%m-%d")
-    )
-    st.info(
-        f"🤖 ML Prediction: **{predicted_category}** "
-        f"(confidence: {confidence:.1f}%)"
-    )
-else:
-    predicted_category = "General"
+can_predict = amount > 0 and bool(description.strip())
 
-use_prediction = st.checkbox("Use ML predicted category", value=True)
-if use_prediction:
-    category = predicted_category
+if can_predict:
+    suggested_category, source, _confidence = suggest_category(
+        amount,
+        date.strftime("%Y-%m-%d"),
+        description,
+    )
+    if source == "keyword":
+        st.info(f"🔎 Suggested category (keyword match): **{suggested_category}**")
+    else:
+        st.info(
+            f"🤖 Prototype ML suggestion: **{suggested_category}** "
+            "(experimental, may be inaccurate)"
+        )
+else:
+    suggested_category = "General"
+    st.caption("Enter an amount and description to get a category suggestion.")
+
+if can_predict and st.checkbox("Use suggested category", value=True):
+    category = suggested_category
     st.write(f"Selected category: **{category}**")
 else:
     category = st.selectbox("Category", CATS)

@@ -9,34 +9,20 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from categories import CATS, map_category
 
 
 DATA_FILE = "expenses.json"
 BASE_DIR = Path(__file__).resolve().parent
 DATASET_FILE = BASE_DIR / "Personal_Finance_Dataset.csv"
 
-CATS = [
-    "General",
-    "Food",
-    "Food & Drink",
-    "Transport",
-    "Travel",
-    "Shopping",
-    "Bills",
-    "Rent",
-    "Utilities",
-    "Health & Fitness",
-    "Salary",
-    "Entertainment",
-    "Other"
-]
-
 # Simple keyword rules for common merchants. These are checked before the ML model.
 KEYWORD_RULES = {
     "Food & Drink": ["swiggy", "zomato", "restaurant", "cafe", "coffee", "pizza", "grocery"],
     "Travel": ["uber", "ola", "flight", "train", "metro", "petrol", "fuel", "hotel"],
-    "Utilities": ["electricity", "wifi", "internet", "recharge", "water bill"],
-    "Rent": ["rent", "landlord"],
+    "Housing & Utilities": [
+        "rent", "landlord", "electricity", "wifi", "internet", "recharge", "water bill"
+    ],
     "Shopping": ["amazon", "flipkart", "myntra", "mall", "clothes"],
     "Health & Fitness": ["gym", "pharmacy", "doctor", "medicine"],
     "Entertainment": ["netflix", "spotify", "movie", "concert"],
@@ -135,6 +121,8 @@ def _training_rows():
     expenses = expenses[
         expenses["description"].ne("") & expenses["category"].ne("")
     ].copy()
+    # Collapse the two housing labels for training without changing the CSV.
+    expenses["category"] = expenses["category"].map(map_category)
     expenses["weekend"] = expenses["date"].dt.weekday.ge(5).astype(int)
     if expenses.empty:
         raise ValueError("The CSV contains no valid expense rows to train the category model.")

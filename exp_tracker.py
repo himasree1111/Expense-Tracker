@@ -4,6 +4,7 @@ import plotly.express as px
 import streamlit as st
 
 from tracker_core import get_dataframe, get_session_items, render_sidebar
+from categories import map_category
 
 
 st.set_page_config(
@@ -38,7 +39,10 @@ else:
 
     st.divider()
     st.subheader("Spending by Category")
-    category_df = df.groupby("category")["amount"].sum().reset_index()
+    # Aggregate the display label only; transaction records retain their source category.
+    category_df = df.assign(
+        category=df["category"].map(map_category)
+    ).groupby("category")["amount"].sum().reset_index()
     col1, col2 = st.columns(2)
 
     with col1:

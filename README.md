@@ -53,6 +53,28 @@ only its own expenses. No sample transactions are imported; each new account
 starts with an empty expense list. The old `expenses.json` file is no longer
 used.
 
+### Passkeys
+
+Passkeys are an optional sign-in method. After logging in with an account
+password, open **Passkeys** in the sidebar and choose **Add a passkey**. Later,
+choose **Sign in with a passkey** on the login page. Multiple passkeys can be
+registered per account and removed from the sidebar.
+
+For local use, open the app at `http://localhost:8501`; the app uses that
+origin and the `localhost` relying-party ID by default. Passkeys require a
+browser that supports WebAuthn. If you change the app's hostname or port,
+configure `[passkeys]` in `.streamlit/secrets.toml` with matching values:
+
+```toml
+[passkeys]
+rp_id = "localhost"
+origin = "http://localhost:8501"
+rp_name = "Smart Expense Tracker"
+```
+
+The app creates a `passkeys` table on first run. It stores credential public
+keys and identifiers, not device biometric data or passkey private keys.
+
 ## Category model comparison
 
 The app and evaluation script use seven categories: Entertainment, Food & Drink,

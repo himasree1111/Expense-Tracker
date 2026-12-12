@@ -1,9 +1,10 @@
 import streamlit as st
 
-from tracker_core import get_dataframe, get_session_items, save_items
+from tracker_core import get_dataframe, get_session_items, require_login, save_items
 
 
 st.set_page_config(page_title="View Expenses", page_icon="📋", layout="wide")
+require_login(st)
 st.title("📋 All Expenses")
 
 items = get_session_items(st)

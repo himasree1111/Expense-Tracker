@@ -3,10 +3,11 @@ from datetime import datetime
 
 import streamlit as st
 
-from tracker_core import CATS, get_session_items, save_items, suggest_category
+from tracker_core import CATS, get_session_items, require_login, save_items, suggest_category
 
 
 st.set_page_config(page_title="Add Expense", page_icon="➕", layout="wide")
+require_login(st)
 st.title("➕ Add Expense")
 
 items = get_session_items(st)

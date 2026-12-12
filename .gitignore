@@ -2,3 +2,4 @@
 __pycache__/
 *.pyc
 expenses.json
+.streamlit/secrets.toml

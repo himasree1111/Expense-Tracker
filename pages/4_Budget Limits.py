@@ -2,10 +2,11 @@ from datetime import datetime
 
 import streamlit as st
 
-from tracker_core import get_dataframe, get_session_items
+from tracker_core import get_dataframe, get_session_items, require_login
 
 
 st.set_page_config(page_title="Budget Limits", page_icon="⚠️", layout="wide")
+require_login(st)
 st.title("⚠️ Budget Limits")
 
 items = get_session_items(st)

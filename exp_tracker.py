@@ -3,7 +3,7 @@ from datetime import datetime
 import plotly.express as px
 import streamlit as st
 
-from tracker_core import get_dataframe, get_session_items, render_sidebar
+from tracker_core import get_dataframe, get_session_items, render_sidebar, require_login
 from categories import map_category
 
 
@@ -12,6 +12,8 @@ st.set_page_config(
     page_icon="💰",
     layout="wide"
 )
+
+require_login(st)
 
 items = get_session_items(st)
 

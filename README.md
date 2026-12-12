@@ -16,13 +16,42 @@ Streamlit provides the page navigation automatically. The app is organized into 
 - Search Expenses
 - Budget Limits
 
-Expenses are stored in `expenses.json`.
+## MySQL and accounts
 
-On the first run, expense transactions from `Personal_Finance_Dataset.csv` are
-loaded as starter data; rows marked as income are excluded. The CSV columns are
-mapped to the app's date, description, category, and amount fields. After an
-expense is added or deleted, the updated transactions are saved to
-`expenses.json`, which becomes the app's data source on later runs.
+The app requires a local MySQL server and a database created before first run.
+For example, in a MySQL client:
+
+```sql
+CREATE DATABASE expense_tracker CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
+
+Create `.streamlit/secrets.toml` in the project directory with your local MySQL
+connection settings (replace the example values):
+
+```toml
+[mysql]
+host = "127.0.0.1"
+port = 3306
+user = "your_mysql_user"
+password = "your_mysql_password"
+database = "expense_tracker"
+
+```
+
+Keep this secrets file private; it is excluded from Git. Install dependencies
+and start the app:
+
+```bash
+pip install -r requirements.txt
+streamlit run exp_tracker.py
+```
+
+On first run, the app creates its `users` and `expenses` tables. Use **Create
+account** to register with your name, email, and password, then log in.
+Passwords are stored as salted hashes, and each account can read and change
+only its own expenses. No sample transactions are imported; each new account
+starts with an empty expense list. The old `expenses.json` file is no longer
+used.
 
 ## Category model comparison
 

@@ -1,5 +1,7 @@
-streamlit
+streamlit>=1.45
 pandas
 plotly
 scikit-learn
 mysql-connector-python
+webauthn>=2.2,<3
+google-genai

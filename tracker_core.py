@@ -18,6 +18,19 @@ DATASET_FILE = BASE_DIR / "Personal_Finance_Dataset.csv"
 PASSWORD_ITERATIONS = 310_000
 
 
+def _passkey_settings():
+    import streamlit as st
+
+    try:
+        config = st.secrets.get("passkeys", {})
+    except (FileNotFoundError, AttributeError):
+        config = {}
+    rp_id = config.get("rp_id", "localhost")
+    origin = config.get("origin", "http://localhost:8501")
+    rp_name = config.get("rp_name", "Smart Expense Tracker")
+    return rp_id, origin, rp_name
+
+
 def _db_connection():
     """Connect to the MySQL database configured in Streamlit secrets."""
     import mysql.connector
@@ -90,6 +103,38 @@ def ensure_database_tables():
                     REFERENCES users(id) ON DELETE CASCADE
             ) ENGINE=InnoDB
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS passkeys (
+                credential_id VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+                user_id BIGINT UNSIGNED NOT NULL,
+                public_key TEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+                sign_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                transports VARCHAR(255) NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT fk_passkeys_user FOREIGN KEY (user_id)
+                    REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB
+        """)
+        cursor.execute("SHOW COLUMNS FROM passkeys LIKE 'transports'")
+        transports_column = cursor.fetchone()
+        if transports_column and transports_column[1].lower() == "json":
+            cursor.execute(
+                "ALTER TABLE passkeys MODIFY transports VARCHAR(255) NULL"
+            )
+        cursor.execute("SHOW FULL COLUMNS FROM passkeys LIKE 'credential_id'")
+        credential_id_column = cursor.fetchone()
+        if credential_id_column and credential_id_column[2] != "ascii_bin":
+            cursor.execute(
+                "ALTER TABLE passkeys MODIFY credential_id "
+                "VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin NOT NULL"
+            )
+        cursor.execute("SHOW FULL COLUMNS FROM passkeys LIKE 'public_key'")
+        public_key_column = cursor.fetchone()
+        if public_key_column and public_key_column[2] != "ascii_bin":
+            cursor.execute(
+                "ALTER TABLE passkeys MODIFY public_key "
+                "TEXT CHARACTER SET ascii COLLATE ascii_bin NOT NULL"
+            )
         connection.commit()
     finally:
         connection.close()
@@ -157,6 +202,169 @@ def authenticate_user(email, password):
     return {"id": row[0], "name": row[1], "email": row[2]}
 
 
+def _user_by_email(email):
+    connection = _db_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT id, full_name, email FROM users WHERE email = %s", (email.strip().lower(),))
+        row = cursor.fetchone()
+        return {"id": row[0], "name": row[1], "email": row[2]} if row else None
+    finally:
+        connection.close()
+
+
+def _passkey_credentials(user_id):
+    from webauthn.helpers import base64url_to_bytes
+
+    connection = _db_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT credential_id FROM passkeys WHERE user_id = %s", (user_id,))
+        return [base64url_to_bytes(row[0]) for row in cursor.fetchall()]
+    finally:
+        connection.close()
+
+
+def _credential_for_id(credential_id):
+    connection = _db_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT user_id, public_key, sign_count FROM passkeys WHERE credential_id = %s",
+            (credential_id,),
+        )
+        row = cursor.fetchone()
+        return row
+    finally:
+        connection.close()
+
+
+def _user_for_id(user_id):
+    connection = _db_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT id, full_name, email FROM users WHERE id = %s", (user_id,))
+        row = cursor.fetchone()
+        return {"id": row[0], "name": row[1], "email": row[2]} if row else None
+    finally:
+        connection.close()
+
+
+def _start_registration(user):
+    from webauthn import generate_registration_options
+    from webauthn.helpers import options_to_json
+    from webauthn.helpers.structs import (
+        AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
+        ResidentKeyRequirement, UserVerificationRequirement,
+    )
+
+    rp_id, _, rp_name = _passkey_settings()
+    options = generate_registration_options(
+        rp_id=rp_id,
+        rp_name=rp_name,
+        user_id=str(user["id"]).encode(),
+        user_name=user["email"],
+        user_display_name=user["name"],
+        exclude_credentials=[PublicKeyCredentialDescriptor(id=credential_id)
+                             for credential_id in _passkey_credentials(user["id"])],
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.PREFERRED,
+            user_verification=UserVerificationRequirement.PREFERRED,
+        ),
+    )
+    return options.challenge, options_to_json(options)
+
+
+def _finish_registration(user, challenge, credential):
+    import json
+    from webauthn import verify_registration_response
+    from webauthn.helpers import bytes_to_base64url
+    rp_id, origin, _ = _passkey_settings()
+    verification = verify_registration_response(
+        credential=credential,
+        expected_challenge=challenge,
+        expected_origin=origin,
+        expected_rp_id=rp_id,
+        require_user_verification=False,
+    )
+    transports = json.dumps(credential.get("response", {}).get("transports", []))
+    connection = _db_connection()
+    try:
+        cursor = connection.cursor()
+        public_key = bytes_to_base64url(verification.credential_public_key)
+        cursor.execute("SHOW COLUMNS FROM passkeys LIKE 'credential_hash'")
+        if cursor.fetchone():
+            credential_hash = hashlib.sha256(
+                credential["id"].encode("ascii")
+            ).hexdigest()
+            cursor.execute(
+                "INSERT INTO passkeys "
+                "(credential_hash, credential_id, user_id, public_key, sign_count, transports) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (credential_hash, credential["id"], user["id"], public_key,
+                 verification.sign_count, transports),
+            )
+        else:
+            cursor.execute(
+                "INSERT INTO passkeys "
+                "(credential_id, user_id, public_key, sign_count, transports) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (credential["id"], user["id"], public_key,
+                 verification.sign_count, transports),
+            )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def _start_authentication(email=None):
+    from webauthn import generate_authentication_options
+    from webauthn.helpers import options_to_json
+    from webauthn.helpers.structs import PublicKeyCredentialDescriptor
+
+    rp_id, _, _ = _passkey_settings()
+    user = _user_by_email(email) if email else None
+    credentials = _passkey_credentials(user["id"]) if user else []
+    options = generate_authentication_options(
+        rp_id=rp_id,
+        allow_credentials=[PublicKeyCredentialDescriptor(id=item) for item in credentials] or None,
+    )
+    return options.challenge, options_to_json(options), user
+
+
+def _finish_authentication(challenge, credential):
+    from webauthn import verify_authentication_response
+    from webauthn.helpers import base64url_to_bytes
+
+    credential_id = credential["rawId"]
+    record = _credential_for_id(credential_id)
+    if not record:
+        raise ValueError("That passkey is not registered here.")
+    user_id, public_key, sign_count = record
+    rp_id, origin, _ = _passkey_settings()
+    verification = verify_authentication_response(
+        credential=credential,
+        expected_challenge=challenge,
+        expected_origin=origin,
+        expected_rp_id=rp_id,
+        credential_public_key=base64url_to_bytes(public_key),
+        credential_current_sign_count=sign_count,
+        require_user_verification=False,
+    )
+    connection = _db_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("UPDATE passkeys SET sign_count = %s WHERE credential_id = %s",
+                       (verification.new_sign_count, credential_id))
+        connection.commit()
+    finally:
+        connection.close()
+    return _user_for_id(user_id)
+
+
 def require_login(st):
     """Show login/sign-up forms and stop the page until a user is authenticated."""
     try:
@@ -185,6 +393,35 @@ def require_login(st):
                     st.error("Email or password is incorrect.")
                 except Exception as exc:
                     st.error(f"Login failed: {exc}")
+            st.markdown("**Or use a passkey**")
+            passkey_email = st.text_input("Account email for passkey", key="passkey_login_email")
+            if st.button("Continue with passkey", key="start_passkey_login"):
+                try:
+                    challenge, options, _ = _start_authentication(passkey_email)
+                    st.session_state["passkey_pending"] = {
+                        "operation": "authenticate", "challenge": challenge,
+                        "options": options, "key": secrets.token_hex(8),
+                    }
+                except Exception as exc:
+                    st.error(f"Could not start passkey sign-in: {exc}")
+            pending = st.session_state.get("passkey_pending")
+            if pending and pending["operation"] == "authenticate":
+                from passkey_component import render_passkey
+                result = render_passkey("Sign in with passkey", "authenticate",
+                                        pending["options"], f"passkey_{pending['key']}")
+                if getattr(result, "credential", None):
+                    try:
+                        user = _finish_authentication(pending["challenge"], result.credential)
+                        st.session_state["passkey_pending"] = None
+                        st.session_state["user"] = user
+                        st.session_state.pop("items", None)
+                        st.rerun()
+                    except Exception as exc:
+                        st.session_state["passkey_pending"] = None
+                        st.error(f"Passkey sign-in failed: {exc}")
+                elif getattr(result, "error", None):
+                    st.session_state["passkey_pending"] = None
+                    st.error(result.error)
         with signup_tab:
             with st.form("signup_form"):
                 full_name = st.text_input("Name", key="signup_name")
@@ -215,6 +452,33 @@ def require_login(st):
         st.session_state.pop("user", None)
         st.session_state.pop("items", None)
         st.rerun()
+    st.sidebar.divider()
+    st.sidebar.subheader("Passkey")
+    if st.sidebar.button("Add a passkey", key="start_passkey_registration"):
+        try:
+            challenge, options = _start_registration(st.session_state["user"])
+            st.session_state["passkey_pending"] = {
+                "operation": "register", "challenge": challenge,
+                "options": options, "key": secrets.token_hex(8),
+            }
+        except Exception as exc:
+            st.sidebar.error(f"Could not start passkey setup: {exc}")
+    pending = st.session_state.get("passkey_pending")
+    if pending and pending["operation"] == "register":
+        from passkey_component import render_passkey
+        result = render_passkey("Create passkey", "register", pending["options"],
+                                f"passkey_{pending['key']}")
+        if getattr(result, "credential", None):
+            try:
+                _finish_registration(st.session_state["user"], pending["challenge"], result.credential)
+                st.session_state["passkey_pending"] = None
+                st.sidebar.success("Passkey added. You can use it to sign in next time.")
+            except Exception as exc:
+                st.session_state["passkey_pending"] = None
+                st.sidebar.error(f"Passkey setup failed: {exc}")
+        elif getattr(result, "error", None):
+            st.session_state["passkey_pending"] = None
+            st.sidebar.error(result.error)
 
 # Simple keyword rules for common merchants. These are checked before the ML model.
 KEYWORD_RULES = {

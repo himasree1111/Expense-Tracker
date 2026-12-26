@@ -46,12 +46,48 @@ pip install -r requirements.txt
 streamlit run exp_tracker.py
 ```
 
-On first run, the app creates its `users` and `expenses` tables. Use **Create
-account** to register with your name, email, and password, then log in.
+On first run, the app creates its `users`, `expenses`, and `passkeys` tables.
+Existing passkey tables are upgraded automatically for compatibility. Use
+**Create account** to register with your name, email, and password, then log in.
 Passwords are stored as salted hashes, and each account can read and change
 only its own expenses. No sample transactions are imported; each new account
 starts with an empty expense list. The old `expenses.json` file is no longer
 used.
+
+After signing in, choose **Add a passkey** in the sidebar. Passkeys are stored
+with their owning account in the `passkeys` table. You can sign in with a
+passkey from the login tab; entering the account email narrows the prompt to
+that account. The site must be served from the configured WebAuthn origin
+(HTTPS in production; localhost is allowed for local development). For a
+deployed site, add this to `.streamlit/secrets.toml`, matching the exact URL
+origin users visit:
+
+```toml
+[passkeys]
+rp_id = "expenses.example.com"
+origin = "https://expenses.example.com"
+rp_name = "Smart Expense Tracker"
+```
+
+The default settings are `rp_id = "localhost"` and
+`origin = "http://localhost:8501"`.
+
+## Spending assistant (Gemini API)
+
+Install the added dependency with `pip install -r requirements.txt`, then create
+a Gemini API key in Google AI Studio and add it to `.streamlit/secrets.toml`
+(keep this file private):
+
+```toml
+[gemini]
+api_key = "your-gemini-api-key"
+model = "gemini-2.5-flash"
+```
+
+The dashboard's **Ask your spending assistant** panel sends the question and
+monthly category totals for the signed-in user's expenses to the Gemini API.
+It does not send transaction descriptions. API usage may incur charges according
+to your account's current pricing and limits.
 
 ## Category model comparison
 

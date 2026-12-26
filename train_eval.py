@@ -9,7 +9,7 @@ only on the training data and cannot learn from the test set.
 """
 from math import ceil
 from pathlib import Path
-
+from sklearn.dummy import DummyClassifier
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
@@ -155,6 +155,10 @@ def build_models():
                 ),
             ]
         ),
+        "Baseline (most common)": Pipeline([
+            ("features", make_preprocessor()),
+            ("classifier", DummyClassifier(strategy="most_frequent")),
+        ]),
     }
 
 
